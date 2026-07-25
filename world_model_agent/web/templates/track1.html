@@ -1,0 +1,95 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Track 1 — Text World Agent</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Track 1 — Text World Agent <span id="doneBadge" class="badge">running</span></h1>
+    <nav>
+      <a href="/">home</a>
+      <a class="active" href="/track1">track 1</a>
+      <a href="/track2">track 2</a>
+    </nav>
+  </header>
+
+  <div class="container">
+    <div class="panel">
+      <h2>Objective</h2>
+      <div id="objective" style="font-size:15px;"></div>
+      <div class="hints-list" id="hintsList"></div>
+    </div>
+
+    <div class="row" style="margin-top:20px;">
+      <input type="text" id="hintInput" placeholder="Type a hint (e.g. 'check the bedroom first'), or 'objective: ...', or 'clear'" />
+      <button onclick="sendHint()">Send + Step</button>
+      <button class="secondary" onclick="resetGame()">Reset</button>
+    </div>
+
+    <div class="grid" style="margin-top:20px;">
+      <div class="panel">
+        <h2>Log</h2>
+        <div class="log" id="logBox"></div>
+      </div>
+      <div class="panel">
+        <h2>World Model (live)</h2>
+        <pre class="json" id="worldModelBox"></pre>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    async function refresh() {
+      const res = await fetch('/track1/state');
+      const data = await res.json();
+      document.getElementById('objective').textContent = data.objective;
+      document.getElementById('doneBadge').textContent = data.done ? `done (${data.step} steps)` : `step ${data.step}`;
+      document.getElementById('doneBadge').className = 'badge' + (data.done ? ' done' : '');
+
+      const hintsList = document.getElementById('hintsList');
+      hintsList.innerHTML = data.hints.map(h => `<span class="hint-chip">${escapeHtml(h)}</span>`).join('');
+
+      const logBox = document.getElementById('logBox');
+      logBox.innerHTML = data.log.map(line => {
+        let cls = 'game';
+        if (line.startsWith('[agent]')) cls = 'agent';
+        else if (line.startsWith('[hint]')) cls = 'hint';
+        else if (line.startsWith('[system]')) cls = 'system';
+        return `<div class="${cls}">${escapeHtml(line)}</div>`;
+      }).join('');
+      logBox.scrollTop = logBox.scrollHeight;
+
+      document.getElementById('worldModelBox').textContent = JSON.stringify(data.world_model, null, 2);
+    }
+
+    function escapeHtml(s) {
+      return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+    }
+
+    async function sendHint() {
+      const input = document.getElementById('hintInput');
+      const hint = input.value;
+      input.value = '';
+      await fetch('/track1/step', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({hint})
+      });
+      await refresh();
+    }
+
+    async function resetGame() {
+      await fetch('/track1/reset', {method: 'POST'});
+      await refresh();
+    }
+
+    document.getElementById('hintInput').addEventListener('keydown', e => {
+      if (e.key === 'Enter') sendHint();
+    });
+
+    refresh();
+  </script>
+</body>
+</html>

@@ -1,0 +1,149 @@
+<!DOCTYPE html>
+<html>
+<head>
+  <meta charset="utf-8">
+  <title>Track 2 — Vision World Modeler</title>
+  <link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+  <header>
+    <h1>Track 2 — Vision World Modeler</h1>
+    <nav>
+      <a href="/">home</a>
+      <a href="/track1">track 1</a>
+      <a class="active" href="/track2">track 2</a>
+    </nav>
+  </header>
+
+  <div class="container">
+    <div class="panel">
+      <h2>Upload a video</h2>
+      <p class="muted">It gets sampled at ~1 FPS and each frame is watched by the local vision model. Keep videos short (a few seconds to a minute) for a fast demo -- max frames processed is capped below.</p>
+      <div class="row">
+        <input type="file" id="videoInput" accept="video/*" />
+        <input type="number" id="maxFrames" value="15" min="1" max="100" style="max-width:110px;" title="max frames to process" />
+        <button onclick="uploadVideo()">Process</button>
+      </div>
+      <div id="uploadStatus" class="muted" style="margin-top:8px;"></div>
+    </div>
+
+    <div class="grid" style="margin-top:20px;">
+      <div class="panel">
+        <h2>Per-frame reconciliation</h2>
+        <div class="cards" id="frameCards"><span class="muted">No video processed yet.</span></div>
+      </div>
+      <div class="panel">
+        <h2>World Model</h2>
+        <pre class="json" id="worldModelBox">{}</pre>
+      </div>
+    </div>
+
+    <div class="panel" style="margin-top:20px;">
+      <h2>Query Interface</h2>
+      <div class="row">
+        <input type="text" id="locationQuery" placeholder="Query by location, e.g. 'kitchen'" />
+        <button onclick="queryLocation()">Query location</button>
+      </div>
+      <div class="row">
+        <input type="number" id="frameQuery" placeholder="Query by frame index, e.g. 3" />
+        <button onclick="queryFrame()">Query frame</button>
+      </div>
+      <pre class="json" id="queryResultBox" style="margin-top:12px;">{}</pre>
+    </div>
+  </div>
+
+  <script>
+    let pollTimer = null;
+
+    async function uploadVideo() {
+      const fileInput = document.getElementById('videoInput');
+      const maxFrames = document.getElementById('maxFrames').value;
+      const status = document.getElementById('uploadStatus');
+
+      if (!fileInput.files.length) {
+        status.textContent = 'Choose a video file first.';
+        return;
+      }
+
+      const formData = new FormData();
+      formData.append('video', fileInput.files[0]);
+      formData.append('max_frames', maxFrames);
+
+      status.textContent = 'Sampling frames...';
+
+      const res = await fetch('/track2/upload', {method: 'POST', body: formData});
+      const data = await res.json();
+
+      if (!data.ok) {
+        status.textContent = 'Error: ' + data.error;
+        return;
+      }
+
+      if (pollTimer) clearInterval(pollTimer);
+      pollTimer = setInterval(pollStatus, 800);
+    }
+
+    async function pollStatus() {
+      const res = await fetch('/track2/status');
+      const job = await res.json();
+      const status = document.getElementById('uploadStatus');
+
+      if (job.error) {
+        status.textContent = 'Error: ' + job.error;
+        clearInterval(pollTimer);
+        return;
+      }
+
+      if (job.total > 0) {
+        status.textContent = `Processing frame ${job.processed} / ${job.total}` + (job.running ? ' ...' : ' -- done.');
+      } else {
+        status.textContent = job.running ? 'Sampling frames...' : 'Waiting for a video.';
+      }
+
+      renderFrameCards(job.reports);
+      if (job.world_model) {
+        document.getElementById('worldModelBox').textContent = JSON.stringify(job.world_model, null, 2);
+      }
+
+      if (!job.running && job.total > 0) {
+        clearInterval(pollTimer);
+      }
+    }
+
+    function renderFrameCards(reports) {
+      const box = document.getElementById('frameCards');
+      box.innerHTML = reports.map(r => {
+        const tags = [];
+        (r.created || []).forEach(n => tags.push(`<span class="tag created">+${n}</span>`));
+        (r.updated || []).forEach(n => tags.push(`<span class="tag updated">~${n}</span>`));
+        (r.reinforced || []).forEach(n => tags.push(`<span class="tag reinforced">=${n}</span>`));
+        const hasEntities = (r.created||[]).length + (r.updated||[]).length + (r.reinforced||[]).length > 0;
+        if (!hasEntities && r.error) tags.push(`<span class="tag skipped">error: ${r.error}</span>`);
+        if (!hasEntities && !r.error && !r.location) tags.push(`<span class="tag skipped">held</span>`);
+        const loc = r.location && r.location !== 'null' ? r.location : 'unknown';
+        return `<div class="frame-card"><span class="loc">frame ${r.frame} — ${loc}</span><br>${tags.join(' ')}</div>`;
+      }).join('');
+    }
+
+    async function queryLocation() {
+      const location = document.getElementById('locationQuery').value;
+      const res = await fetch('/track2/query', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({location})
+      });
+      const data = await res.json();
+      document.getElementById('queryResultBox').textContent = JSON.stringify(data.result || data.error, null, 2);
+    }
+
+    async function queryFrame() {
+      const frame = document.getElementById('frameQuery').value;
+      const res = await fetch('/track2/query', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({frame})
+      });
+      const data = await res.json();
+      document.getElementById('queryResultBox').textContent = JSON.stringify(data.result || data.error, null, 2);
+    }
+  </script>
+</body>
+</html>

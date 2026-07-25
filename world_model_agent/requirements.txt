@@ -1,0 +1,6 @@
+chromadb
+requests
+opencv-python
+flask
+this new
+
